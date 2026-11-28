@@ -1,4 +1,6 @@
+import { compareFailures } from "../src/failureImpact.ts"
 import type { Overview } from "../src/overview.ts"
+import { attentionImpactHref } from "./AttentionView.tsx"
 import { fetchOverview } from "./api.ts"
 import { RefreshNotice } from "./RefreshNotice.tsx"
 import { featureHref, inSampleWorkspace } from "./routes.ts"
@@ -7,7 +9,7 @@ import { usePoll } from "./usePoll.ts"
 
 function AttentionSummary({ items }: { items: Overview["attention"] }) {
   const failures = items.filter((item) => item.state === "failed")
-    .sort((a, b) => b.blocked_count - a.blocked_count || a.node.localeCompare(b.node))
+    .sort(compareFailures)
   const blockedByFailure = items.filter((item) => item.state === "blocked" && item.blocking_failures.length > 0)
   const waiting = items.filter((item) => item.state === "blocked" && !item.blocking_failures.length)
   if (items.length === 0) return null
@@ -25,7 +27,8 @@ function AttentionSummary({ items }: { items: Overview["attention"] }) {
           {failures.slice(0, 3).map((failure) => (
             <li key={JSON.stringify([failure.store_id, failure.node])}>
               <a href={featureHref(failure.store_id, "graph", failure.node)}>{failure.node}</a>
-              {" "}<span className="text-dim">· {failure.feature} · blocks {failure.blocked_count}</span>
+              {" "}<span className="text-dim">· {failure.feature} · </span>
+              <a href={attentionImpactHref(failure.store_id, failure.node)}>blocks {failure.blocked_count}</a>
             </li>
           ))}
         </ul>

@@ -1,55 +1,42 @@
-import { useState } from "react"
-import { blockedByFailure } from "../src/failureImpact.ts"
+import { compareFailures, graphFailureImpact } from "../src/failureImpact.ts"
 import type { GraphDetail, GraphNode } from "./api.ts"
+import { FailureEvidence } from "./FailureEvidence.tsx"
 import { featureHref } from "./routes.ts"
 import { StatusChip, statusLabel } from "./StatusChip.tsx"
 
-function failureDetails(nodes: GraphNode[]) {
-  const bySlug = new Map(nodes.map((node) => [node.slug, node]))
-  const tasks = nodes.map((node) => ({
-    node: node.slug,
-    state: node.status,
-    waiting_on: node.depends_on.filter((slug) => {
-      const status = bySlug.get(slug)?.status
-      return status !== "completed" && status !== "cancelled"
-    }),
-  }))
-  const blocked = blockedByFailure(tasks)
-  return nodes.filter((node) => node.status === "failed")
-    .map((node) => ({ node, affected: blocked.get(node.slug)?.length ?? 0 }))
-    .sort((a, b) => b.affected - a.affected || a.node.wave - b.node.wave || a.node.slug.localeCompare(b.node.slug))
-}
-
-function CopyFailure({ text }: { text: string }) {
-  const [message, setMessage] = useState("")
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text)
-      setMessage("Failure details copied")
-    } catch {
-      setMessage("Clipboard unavailable. Select the failure details above to copy them.")
-    }
-  }
-  return (
-    <>
-      <button type="button" className="monitor-action" onClick={() => void copy()}>Copy failure details</button>
-      {message && <span className="text-dim" role="status"> {message}</span>}
-    </>
-  )
+const readinessReason = (node: GraphNode, bySlug: Map<string, GraphNode>) => {
+  if (node.depends_on.length === 0) return "No prerequisites."
+  const completed = node.depends_on.filter((slug) => bySlug.get(slug)?.status === "completed")
+  const cancelled = node.depends_on.filter((slug) => bySlug.get(slug)?.status === "cancelled")
+  return [
+    completed.length > 0 ? `Completed prerequisites · ${completed.join(", ")}.` : "",
+    cancelled.length > 0 ? `Cancelled prerequisites count as satisfied · ${cancelled.join(", ")}.` : "",
+  ].filter(Boolean).join(" ") || "Its prerequisites are satisfied."
 }
 
 export function FeatureOverview({ data }: { data: GraphDetail }) {
   const counts = new Map<string, number>()
   for (const node of data.nodes) counts.set(node.status, (counts.get(node.status) ?? 0) + 1)
-  const [failure] = failureDetails(data.nodes)
-  const ready = data.nodes.find((node) => node.status === "frontier")
+  const bySlug = new Map(data.nodes.map((node) => [node.slug, node]))
+  const impact = graphFailureImpact(data.nodes)
+  const failures = data.nodes.filter((node) => node.status === "failed").map((task) => {
+    const affected = impact.get(task.slug) ?? []
+    return {
+      task,
+      affected,
+      blocked_count: affected.length,
+      node: task.slug,
+      store_id: data.store_id,
+      project: data.project,
+      feature: data.slug,
+    }
+  }).sort(compareFailures)
+  const ready = data.nodes.filter((node) => node.status === "frontier")
   const inProgress = counts.get("in_progress") ?? 0
   const withStart = data.nodes.filter((node) =>
     node.status === "in_progress" && node.active_attempt?.started_at && !node.active_attempt.completed_at).length
   const orderedStatuses = ["completed", "in_progress", "frontier", "failed", "blocked", "pending", "cancelled"]
   const statuses = [...orderedStatuses, ...[...counts.keys()].filter((status) => !orderedStatuses.includes(status))]
-  const latestFailure = failure?.node.reviews.at(-1)?.failed_criteria ?? []
-  const readyToInspect = ready && !failure
 
   return (
     <section aria-label="Feature overview">
@@ -67,27 +54,29 @@ export function FeatureOverview({ data }: { data: GraphDetail }) {
           {" "}<a href={featureHref(data.store_id, "timeline")}>View timeline</a>
         </p>
       )}
-      {failure && (
-        <article>
-          <h3>Investigate a failure</h3>
-          <p><a href={featureHref(data.store_id, "graph", failure.node.slug)}>{failure.node.title}</a></p>
-          <p>{failure.affected} downstream {failure.affected === 1 ? "task is" : "tasks are"} blocked.</p>
-          {latestFailure.length > 0
-            ? <ul>{latestFailure.map((criterion) => <li key={criterion}>{criterion}</li>)}</ul>
-            : <p>No failed criteria were recorded.</p>}
-          <CopyFailure
-            key={failure.node.slug}
-            text={[`${data.project} / ${data.slug}`, failure.node.slug, ...latestFailure].join("\n")}
-          />
-          {" "}<a href={featureHref(data.store_id, "repairs")}>Review history</a>
-        </article>
+      {failures.length > 0 && (
+        <section aria-labelledby="overview-failures">
+          <h3 id="overview-failures">Investigate a failure</h3>
+          {failures.map(({ task, affected }) => (
+            <article key={task.slug}>
+              <h4><a href={featureHref(data.store_id, "graph", task.slug)}>{task.title}</a></h4>
+              <FailureEvidence data={data} node={task} affected={affected} />
+            </article>
+          ))}
+        </section>
       )}
-      {readyToInspect && (
-        <article>
-          <h3>Ready to run</h3>
-          <p><a href={featureHref(data.store_id, "graph", ready.slug)}>{ready.title}</a></p>
-          <p className="text-dim">Its prerequisites are satisfied. Use gbuild to run the feature.</p>
-        </article>
+      {ready.length > 0 && (
+        <section aria-labelledby="overview-ready">
+          <h3 id="overview-ready">Ready to run</h3>
+          <ul>
+            {ready.map((node) => (
+              <li key={node.slug}>
+                <a href={featureHref(data.store_id, "graph", node.slug)}>{node.title}</a>
+                <p className="text-dim">{readinessReason(node, bySlug)}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
       <p><a href={featureHref(data.store_id)}>Explore the task graph</a></p>
     </section>
