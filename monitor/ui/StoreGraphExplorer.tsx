@@ -11,7 +11,7 @@
 // them. Double-click a node to focus its transitive upstream+downstream
 // neighborhood over DEPENDS_ON (restyle only); Esc or a canvas double-click
 // resets the focus.
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { RefObject } from "react"
 import type NVL from "@neo4j-nvl/base"
 import type { Layout } from "@neo4j-nvl/base"
@@ -144,6 +144,7 @@ export interface StoreGraphExplorerProps {
   /** Derived status per GbuildNode slug (frontier/blocked come from /graph). */
   statusBySlug: ReadonlyMap<string, string>
   /** Element id shown in the side panel; its NVL node or rel is marked selected. */
+  trace?: boolean
   selectedId?: string | null
   onNodeClick?: (id: string, origin?: HTMLButtonElement) => void
   onRelClick?: (id: string, origin?: HTMLButtonElement) => void
@@ -156,6 +157,7 @@ export function StoreGraphExplorer({
   graph,
   statusBySlug,
   selectedId = null,
+  trace = false,
   onNodeClick,
   onRelClick,
   onCanvasDoubleClick,
@@ -188,22 +190,56 @@ export function StoreGraphExplorer({
     setPinnedLayout(null)
   }
 
+  const localRef = useRef<NVL>(null)
+  const canvas = nvlRef ?? localRef
+  const selectedNode = graph.nodes.find((node) => node.id === selectedId)
+  const selectedRel = graph.rels.find((rel) => rel.id === selectedId)
+  const requiredLayer = LAYERS.find((layer) => selectedNode?.labels.some((label) => layer.labels.includes(label))
+    || (selectedRel && layer.relTypes.includes(selectedRel.type)))?.id
+  useEffect(() => {
+    if (requiredLayer) setLayers((current) => current.has(requiredLayer) ? current : new Set([...current, requiredLayer]))
+  }, [selectedId, requiredLayer])
+
   const { nodes, rels } = useMemo(() => toStoreNvl(graph, layers, statusBySlug), [graph, layers, statusBySlug])
+  const adjacent = useMemo(() => {
+    const ids = new Set<string>()
+    if (!selectedId) return ids
+    if (selectedRel) return new Set([selectedRel.from, selectedRel.to])
+    ids.add(selectedId)
+    for (const rel of rels) {
+      if (rel.from === selectedId) ids.add(rel.to)
+      if (rel.to === selectedId) ids.add(rel.from)
+    }
+    return ids
+  }, [selectedId, selectedRel, rels])
+  const framed = useRef("")
+  useEffect(() => {
+    if (!selectedId) { framed.current = ""; return }
+    if (requiredLayer && !layers.has(requiredLayer)) return
+    const key = JSON.stringify([selectedId, trace])
+    if (framed.current === key) return
+    const frame = requestAnimationFrame(() => {
+      if (!canvas.current) return
+      canvas.current.fit([...adjacent], { animated: false, maxZoom: 1.4 })
+      framed.current = key
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [selectedId, adjacent, trace, canvas, requiredLayer, layers])
+
   const styled = useMemo(() => {
     const hood = focus ? neighborhood(graph, focus) : null
+    const tracing = trace && selectedId
     return {
-      nodes: nodes.map((n) => ({
-        ...n,
-        selected: n.id === selectedId,
-        color: hood && !hood.has(n.id) ? dimColor(n.color) : n.color,
+      nodes: nodes.filter((n) => !tracing || adjacent.has(n.id)).map((n) => ({
+        ...n, selected: n.id === selectedId, color: hood && !hood.has(n.id) ? dimColor(n.color) : n.color,
       })),
-      rels: rels.map((r) => ({
-        ...r,
-        selected: r.id === selectedId,
+      rels: rels.filter((r) => !tracing || (adjacent.has(r.from) && adjacent.has(r.to))).map((r) => ({
+        ...r, selected: r.id === selectedId,
+        caption: tracing && r.type === "DEPENDS_ON" ? "waits for" : r.caption,
         color: hood && !(hood.has(r.from) && hood.has(r.to)) ? dimColor(r.color) : r.color,
       })),
     }
-  }, [nodes, rels, graph, focus, selectedId])
+  }, [nodes, rels, graph, focus, selectedId, adjacent, trace])
 
   const relTypesPresent = useMemo(() => [...new Set(graph.rels.map((r) => r.type))].sort(), [graph])
 
@@ -214,7 +250,7 @@ export function StoreGraphExplorer({
         rels={styled.rels}
         layout={layout}
         onLayoutChange={setPinnedLayout}
-        nvlRef={nvlRef}
+        nvlRef={canvas}
         mouseEventCallbacks={{
           onZoomAndPan: true,
           onNodeClick: (node: { id: string }) => onNodeClick?.(node.id),

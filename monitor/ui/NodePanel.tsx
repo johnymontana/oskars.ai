@@ -2,10 +2,12 @@
 // properties, acceptance criteria, input/output field values, review history,
 // and the notes/symbols the node left. Opened by clicking a graph node or a
 // wave-list entry; closed via the close button, Esc, or canvas double-click.
-import type { Ref } from "react"
+import type { ReactNode, Ref } from "react"
 import type { FieldValue, GraphNode } from "../src/graph.ts"
 import type { KnowledgeNote, KnowledgeSymbol } from "../src/knowledge.ts"
 import { StatusChip } from "./StatusChip.tsx"
+import type { StoreGraph } from "../src/storegraph.ts"
+import { featureHref } from "./routes.ts"
 import { formatValue } from "./format.ts"
 
 // Human-readable run duration from the ISO timestamps, e.g. "3m 5s".
@@ -23,7 +25,7 @@ export const formatDuration = (startedAt: string | null, completedAt: string | n
   return parts.join(" ")
 }
 
-export function FieldList({ title, fields }: { title: string; fields: FieldValue[] }) {
+export function FieldList({ title, fields, fieldIds, onInspect }: { title: string; fields: FieldValue[]; fieldIds: Map<string, string>; onInspect: (id: string) => void }) {
   if (fields.length === 0) return null
   return (
     <div>
@@ -31,7 +33,9 @@ export function FieldList({ title, fields }: { title: string; fields: FieldValue
       <ul>
         {fields.map((f) => (
           <li key={f.name}>
-            <code>{f.name}</code> {f.shape}
+            {fieldIds.has(f.name)
+              ? <button type="button" onClick={() => onInspect(fieldIds.get(f.name)!)}>{f.name}</button>
+              : <code>{f.name}</code>} {f.shape}
             {f.from ? ` (from ${f.from})` : ""}: <code>{formatValue(f.value)}</code>
           </li>
         ))}
@@ -42,30 +46,48 @@ export function FieldList({ title, fields }: { title: string; fields: FieldValue
 
 export interface NodePanelProps {
   node: GraphNode
+  storeId: string
+  back: ReactNode
+  graph: StoreGraph | null
+  taskId?: string
+  inspectField: (id: string) => void
+  children: ReactNode
   notes: KnowledgeNote[]
   symbols: KnowledgeSymbol[]
   onClose: () => void
   headingRef?: Ref<HTMLHeadingElement>
 }
 
-export function NodePanel({ node, notes, symbols, onClose, headingRef }: NodePanelProps) {
+export function NodePanel({ node, notes, symbols, onClose, headingRef, storeId, back, children, graph, taskId, inspectField }: NodePanelProps) {
   const startedAt = node.status === "in_progress" ? node.active_attempt?.started_at ?? null : node.started_at
   const completedAt = node.status === "in_progress" ? node.active_attempt?.completed_at ?? null : node.completed_at
+  const inputIds = new Map<string, string>()
+  const outputIds = new Map<string, string>()
+  if (graph && taskId) {
+    const fields = new Map(graph.nodes.map((field) => [field.id, field.properties.name]))
+    for (const rel of graph.rels) {
+      if (rel.from !== taskId || (rel.type !== "INPUT" && rel.type !== "OUTPUT")) continue
+      const name = fields.get(rel.to)
+      if (typeof name === "string") (rel.type === "INPUT" ? inputIds : outputIds).set(name, rel.to)
+    }
+  }
   return (
     <aside className="node-panel" aria-label={`node ${node.slug}`}>
       <button type="button" className="node-panel-close" aria-label="close panel" onClick={onClose}>
         ×
       </button>
+      {back}
       <h2 tabIndex={-1} ref={headingRef}>
         <span className="mono">{node.slug}</span> <StatusChip status={node.status} />
       </h2>
       <p>{node.title}</p>
+      {children}
       <dl>
         <dt>type</dt>
         <dd>{node.type}</dd>
         <dt>wave</dt>
         <dd>{node.wave}</dd>
-        <dt>model tier</dt>
+        <dt>Configured model tier</dt>
         <dd className="mono">{node.model_tier}</dd>
         <dt>failure policy</dt>
         <dd className="mono">{node.failure_policy}</dd>
@@ -86,8 +108,8 @@ export function NodePanel({ node, notes, symbols, onClose, headingRef }: NodePan
           </ul>
         </div>
       )}
-      <FieldList title="inputs" fields={node.inputs} />
-      <FieldList title="outputs" fields={node.outputs} />
+      <FieldList title="inputs" fields={node.inputs} fieldIds={inputIds} onInspect={inspectField} />
+      <FieldList title="outputs" fields={node.outputs} fieldIds={outputIds} onInspect={inspectField} />
       {node.reviews.length > 0 && (
         <div>
           <h4>reviews</h4>
@@ -114,7 +136,7 @@ export function NodePanel({ node, notes, symbols, onClose, headingRef }: NodePan
           <ul>
             {notes.map((note, i) => (
               <li key={i}>
-                <strong>{note.topic}</strong>: {note.text}
+                <strong>{note.topic}</strong> · {note.text} <a href={featureHref(storeId, "graph", note.by_node)}>{note.by_node}</a>
               </li>
             ))}
           </ul>
@@ -125,8 +147,8 @@ export function NodePanel({ node, notes, symbols, onClose, headingRef }: NodePan
           <h4>symbols</h4>
           <ul>
             {symbols.map((symbol) => (
-              <li key={symbol.name}>
-                <code>{symbol.name}</code> (<span className="mono">{symbol.file}</span>) — {symbol.purpose}
+              <li key={JSON.stringify([symbol.name, symbol.file, symbol.by_node])}>
+                <code>{symbol.name}</code> (<span className="mono">{symbol.file}</span>) — {symbol.purpose} <a href={featureHref(storeId, "graph", symbol.by_node)}>{symbol.by_node}</a>
               </li>
             ))}
           </ul>

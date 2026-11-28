@@ -110,3 +110,43 @@
 .query-actions button[type="button"]:hover {
   border-color: var(--accent);
 }
+
+.graph-main { max-width: none; }
+.feature-header { margin-bottom: .8rem; }
+.feature-header h1 { margin: .3rem 0; overflow-wrap: anywhere; }
+.feature-header p { margin: .25rem 0; max-width: 80ch; }
+.feature-location, .feature-header small { color: var(--text-dim); font-size: var(--text-sm); }
+.investigation-workspace { display: grid; align-items: start; gap: 1rem; }
+.investigation-workspace.inspecting { grid-template-columns: minmax(0, 1fr) minmax(19rem, 30%); }
+.investigation-workspace .node-panel {
+  position: sticky;
+  top: .5rem;
+  bottom: auto;
+  width: auto;
+  max-height: calc(100dvh - 1rem);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.node-panel button:not(.node-panel-close), .task-trace button {
+  background: var(--bg-inset);
+  color: var(--accent);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: .3rem .5rem;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.task-trace { border-block: 1px solid var(--border); padding: .4rem 0; }
+.task-trace summary { cursor: pointer; }
+@media (max-width: 72rem) {
+  .investigation-workspace.inspecting .store-graph-explorer { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 48rem) {
+  .investigation-workspace.inspecting { grid-template-columns: minmax(0,1fr); }
+  .investigation-workspace .node-panel { grid-row: 1; position: static; max-height: none; }
+  .graph-main { padding: .65rem; }
+}

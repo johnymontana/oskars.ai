@@ -6,7 +6,7 @@
 // Opened by clicking an element in the store graph explorer; GbuildNode
 // clicks keep using NodePanel.
 import { Fragment, useMemo } from "react"
-import type { Ref } from "react"
+import type { ReactNode, Ref } from "react"
 import type { StoreGraph, StoreGraphNode, StoreGraphRel } from "./api.ts"
 import { formatValue } from "./format.ts"
 import { graphElementNames } from "./graphElementNames.ts"
@@ -67,7 +67,11 @@ export function ElementPanel({
   onClose,
   headingRef,
   onInspectRelationship,
+  onInspectEndpoint,
+  back,
 }: {
+  back: ReactNode
+  onInspectEndpoint: (id: string) => void
   element: StoreGraphNode | StoreGraphRel
   graph: StoreGraph
   onClose: () => void
@@ -81,6 +85,7 @@ export function ElementPanel({
       <button type="button" className="node-panel-close" aria-label="close panel" onClick={onClose}>
         ×
       </button>
+      {back}
       <h2 tabIndex={-1} ref={headingRef}>{name}</h2>
       {name !== element.id && <p className="mono text-dim">{element.id}</p>}
       {isNode(element) ? (
@@ -106,9 +111,9 @@ export function ElementPanel({
         <>
           <dl>
             <dt>from</dt>
-            <dd className="mono">{names.get(element.from) ?? element.from}</dd>
-            <dt>to</dt>
-            <dd className="mono">{names.get(element.to) ?? element.to}</dd>
+            <dd><button type="button" onClick={() => onInspectEndpoint(element.from)}>{names.get(element.from) ?? element.from}</button></dd>
+            <dt>{element.type === "FROM" ? "reads output from" : element.type === "DEPENDS_ON" ? "waits for" : "to"}</dt>
+            <dd><button type="button" onClick={() => onInspectEndpoint(element.to)}>{names.get(element.to) ?? element.to}</button></dd>
           </dl>
           <PropertyList properties={element.properties} />
         </>

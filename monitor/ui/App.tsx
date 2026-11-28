@@ -8,11 +8,13 @@ import { AttentionView } from "./AttentionView.tsx"
 import { FeatureList } from "./FeatureList.tsx"
 import { GraphDetail } from "./GraphDetail.tsx"
 import { KnowledgeView } from "./KnowledgeView.tsx"
-import { featureHref, inSampleWorkspace, type FeatureTab } from "./routes.ts"
+import { featureHref, inSampleWorkspace, type FeatureTab, type Investigation } from "./routes.ts"
+
+import { DEFAULT_POLL_INTERVAL } from "./usePoll.ts"
 
 type Route =
   | { view: "list" }
-  | { view: "graph"; slug: string; tab: FeatureTab; node?: string }
+  | ({ view: "graph"; slug: string; tab: FeatureTab; node?: string } & Investigation)
   | { view: "attention" }
   | { view: "knowledge" }
 
@@ -21,11 +23,16 @@ const parseRoute = (hash: string): Route => {
   const match = path.match(/^#\/features\/([^/]+?)(?:\/(overview|graph|timeline|acceptance|repairs|query))?$/)
   if (match) {
     try {
+      const params = new URLSearchParams(query)
       return {
         view: "graph",
         slug: decodeURIComponent(match[1] as string),
         tab: (match[2] ?? "graph") as FeatureTab,
-        node: new URLSearchParams(query).get("node") ?? undefined,
+        node: params.get("node") ?? undefined,
+        element: params.get("element") ?? undefined,
+        trace: params.get("trace") === "1",
+        criterion: params.get("criterion") ?? undefined,
+        attempt: params.has("attempt") ? Number(params.get("attempt")) : undefined,
       }
     } catch {
       return { view: "list" }
@@ -36,17 +43,20 @@ const parseRoute = (hash: string): Route => {
   return { view: "list" }
 }
 
-export function App({ pollInterval }: { pollInterval?: number }) {
+export function App({ pollInterval = DEFAULT_POLL_INTERVAL }: { pollInterval?: number }) {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.hash))
   useEffect(() => {
     const onHashChange = () => setRoute(parseRoute(window.location.hash))
     window.addEventListener("hashchange", onHashChange)
     return () => window.removeEventListener("hashchange", onHashChange)
   }, [])
-  const updateNode = (node?: string) => {
-    if (route.view !== "graph" || route.node === node) return
-    window.history.replaceState(window.history.state, "", featureHref(route.slug, route.tab, node))
-    setRoute({ ...route, node })
+  const navigateGraph = (store: string, node?: string, context: Investigation = {}) => {
+    const href = featureHref(store, "graph", node, context)
+    if (window.location.hash === href) return
+    const previous = route.view === "graph" && route.tab === "graph" && (route.node || route.element)
+      ? window.location.hash : undefined
+    window.history.pushState({ previousSelection: previous }, "", href)
+    setRoute(parseRoute(href))
   }
 
   return (
@@ -68,14 +78,15 @@ export function App({ pollInterval }: { pollInterval?: number }) {
           <a href="/">Return to your projects</a>
         </aside>
       )}
-      <main className="app-main">
+      <main className={route.view === "graph" && route.tab === "graph" ? "app-main graph-main" : "app-main"}>
         {route.view === "graph" ? (
           <GraphDetail
             key={route.slug}
             slug={route.slug}
             tab={route.tab}
             node={route.node}
-            onNodeChange={updateNode}
+            context={route}
+            onNavigate={navigateGraph}
             pollInterval={pollInterval}
           />
         ) : route.view === "attention" ? (
