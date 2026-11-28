@@ -92,6 +92,9 @@ test("quiet polls preserve the selected task, camera, focus and inspector scroll
   const control = panel.querySelector<HTMLButtonElement>("button")!
   control.focus()
   panel.scrollTop = 53
+  // The renderer handles the gesture. jsdom's zero-size canvas needs an
+  // explicit camera position to test that a later poll leaves it in place.
+  container.querySelector(".graph-frame")!.dispatchEvent(new WheelEvent("wheel", { bubbles: true }))
   nvl.setZoomAndPan(1.2, 30, 12)
   await act(async () => {
     for (let frame = 0; frame < 30 && nvl.getScale() !== 1.2; frame++) {

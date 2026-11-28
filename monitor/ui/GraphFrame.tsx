@@ -17,6 +17,7 @@ export interface GraphFrameProps {
   onLayoutChange: (layout: Layout) => void
   /** Canvas height in px; defaults to 480. */
   height?: number
+  onLayoutDone?: () => void
   /** Access to the NVL instance (zoom/fit controls, tests). */
   nvlRef?: RefObject<NVL | null>
   mouseEventCallbacks?: MouseEventCallbacks
@@ -29,12 +30,18 @@ export function GraphFrame({
   layout,
   onLayoutChange,
   height = 480,
+  onLayoutDone,
   nvlRef,
   mouseEventCallbacks,
   children,
 }: GraphFrameProps) {
   const internalRef = useRef<NVL>(null)
   const ref = nvlRef ?? internalRef
+
+  // NVL installs callbacks when it creates the canvas.
+  const latestLayoutDone = useRef(onLayoutDone)
+  latestLayoutDone.current = onLayoutDone
+  const callbacks = useMemo(() => ({ onLayoutDone: () => latestLayoutDone.current?.() }), [])
 
   const nvlOptions = useMemo<NvlOptions>(
     () => ({
@@ -76,6 +83,7 @@ export function GraphFrame({
           nodes={nodes}
           rels={rels}
           nvlOptions={nvlOptions}
+          nvlCallbacks={callbacks}
           mouseEventCallbacks={mouseEventCallbacks}
         />
       </div>

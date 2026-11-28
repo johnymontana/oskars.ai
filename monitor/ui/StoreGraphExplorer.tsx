@@ -11,7 +11,7 @@
 // them. Double-click a node to focus its transitive upstream+downstream
 // neighborhood over DEPENDS_ON (restyle only); Esc or a canvas double-click
 // resets the focus.
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { RefObject } from "react"
 import type NVL from "@neo4j-nvl/base"
 import type { Layout } from "@neo4j-nvl/base"
@@ -214,17 +214,30 @@ export function StoreGraphExplorer({
     return ids
   }, [selectedId, selectedRel, rels])
   const framed = useRef("")
-  useEffect(() => {
-    if (!selectedId) { framed.current = ""; return }
+  const pendingFit = useRef<string[] | null>(null)
+  const cancelFit = () => { pendingFit.current = null }
+  const fitAfterLayout = () => {
+    if (!pendingFit.current || !canvas.current) return
+    canvas.current.fit(pendingFit.current, { animated: false, maxZoom: 1.4 })
+    cancelFit()
+  }
+  useLayoutEffect(() => {
+    if (!selectedId) {
+      framed.current = ""
+      pendingFit.current = null
+      return
+    }
     if (requiredLayer && !layers.has(requiredLayer)) return
     const key = JSON.stringify([selectedId, trace])
     if (framed.current === key) return
-    const frame = requestAnimationFrame(() => {
-      if (!canvas.current) return
-      canvas.current.fit([...adjacent], { animated: false, maxZoom: 1.4 })
-      framed.current = key
+    framed.current = key
+    const ids = [...adjacent]
+    pendingFit.current = ids
+    // Frame existing positions right away. The worker may still be positioning
+    // newly revealed neighbors, so fit once more when that layout finishes.
+    requestAnimationFrame(() => {
+      if (pendingFit.current === ids) canvas.current?.fit(ids, { animated: false, maxZoom: 1.4 })
     })
-    return () => cancelAnimationFrame(frame)
   }, [selectedId, adjacent, trace, canvas, requiredLayer, layers])
 
   const styled = useMemo(() => {
@@ -245,13 +258,14 @@ export function StoreGraphExplorer({
   const relTypesPresent = useMemo(() => [...new Set(graph.rels.map((r) => r.type))].sort(), [graph])
 
   return (
-    <div className="store-graph-explorer">
+    <div className="store-graph-explorer" onPointerDownCapture={cancelFit} onWheelCapture={cancelFit} onKeyDownCapture={cancelFit} onClickCapture={cancelFit}>
       <GraphFrame
         nodes={styled.nodes}
         rels={styled.rels}
         layout={layout}
         onLayoutChange={setPinnedLayout}
         nvlRef={canvas}
+        onLayoutDone={fitAfterLayout}
         mouseEventCallbacks={{
           onZoomAndPan: true,
           onNodeClick: (node: { id: string }) => onNodeClick?.(node.id),
