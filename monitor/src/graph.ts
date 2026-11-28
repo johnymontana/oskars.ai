@@ -5,6 +5,7 @@
 // nodes covering each.
 import { readActiveAttempt, type ActiveAttempt } from "./attempt.ts"
 import type { Store } from "./discover.ts"
+import { readProjectGithubRepository } from "./projectRepository.ts"
 import { queryStore } from "./query.ts"
 
 const FEATURE_QUERY = `MATCH (f:Feature) RETURN f.feature AS slug, f.destination AS destination`
@@ -85,6 +86,7 @@ export interface AcceptanceCriterion {
 export interface GraphDetail {
   store_id: string
   project: string
+  github_repository?: string
   slug: string
   destination: string
   acceptance: AcceptanceCriterion[]
@@ -92,7 +94,10 @@ export interface GraphDetail {
 }
 
 export async function graphDetail(store: Store): Promise<GraphDetail> {
-  const [feature] = await queryStore(store.db, FEATURE_QUERY)
+  const [[feature], github_repository] = await Promise.all([
+    queryStore(store.db, FEATURE_QUERY),
+    readProjectGithubRepository(store.project),
+  ])
   if (!feature) throw new Error(`store ${store.db} has no Feature node`)
   const nodeRows = await queryStore(store.db, NODES_QUERY)
   const fieldRows = await queryStore(store.db, FIELDS_QUERY)
@@ -136,6 +141,7 @@ export async function graphDetail(store: Store): Promise<GraphDetail> {
   return {
     store_id: store.store_id,
     project: store.project,
+    ...(github_repository ? { github_repository } : {}),
     slug: String(feature.slug),
     destination: String(feature.destination),
     acceptance: acceptanceRows.map((row) => ({

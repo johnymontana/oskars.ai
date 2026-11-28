@@ -7,7 +7,7 @@ import { featureHref } from "./routes.ts"
 const recordedTime = (value: string | null | undefined) =>
   value && Number.isFinite(Date.parse(value)) ? value : "Unavailable"
 
-function relatedIssues(node: GraphNode) {
+function relatedIssues(node: GraphNode, projectRepository?: string) {
   const recordedText = [
     node.title,
     ...node.acceptance,
@@ -15,15 +15,12 @@ function relatedIssues(node: GraphNode) {
     ...node.reviews.flatMap((review) => [...review.failed_criteria, ...review.checklist]),
   ].join("\n")
   const urls = new Set<string>()
-  const repos = new Set<string>()
   for (const entry of recordedText.matchAll(/https:\/\/github\.com\/([A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+)\/issues\/(\d+)\b/g)) {
-    repos.add(entry[1]!.toLowerCase())
     urls.add(`https://github.com/${entry[1]!.toLowerCase()}/issues/${entry[2]}`)
   }
-  if (repos.size === 1) {
-    const [repo] = repos
+  if (projectRepository) {
     for (const entry of recordedText.matchAll(/(?:^|[\s(,;:])#(\d+)\b/g)) {
-      urls.add(`https://github.com/${repo}/issues/${entry[1]}`)
+      urls.add(`https://github.com/${projectRepository}/issues/${entry[1]}`)
     }
   }
   return [...urls].map((href) => ({
@@ -54,7 +51,7 @@ export function FailureEvidence({ data, node, affected }: FailureEvidenceProps) 
     ["Task finish", recordedTime(node.completed_at)],
     ["Review recorded", recordedTime(review?.at)],
   ] as const
-  const issues = relatedIssues(node)
+  const issues = relatedIssues(node, data.github_repository)
 
   const copy = async () => {
     const absolute = (href: string) => new URL(href, window.location.href).href

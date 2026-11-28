@@ -35,6 +35,7 @@ const attention = tasks.filter((task) => ["failed", "blocked"].includes(task.sta
 
 const graph = {
   ...GRAPH,
+  github_repository: "team/site",
   nodes: tasks.map((task): GraphNode => ({
     ...GRAPH.nodes[0]!,
     slug: task.node,
@@ -50,7 +51,7 @@ const graph = {
       attempt: 2,
       verdict: "fail",
       at: "2026-01-01T09:09:00Z",
-      failed_criteria: ["Getting started links to an outdated page address."],
+      failed_criteria: ["Getting started links to an outdated page address. See issue #22."],
       checklist: ["The guide exists but its navigation link returns 404."],
     }] : [],
   })),
@@ -142,12 +143,19 @@ test("Overview opens independent ready work and copies exact recorded failure ev
   assert.match(container.textContent ?? "", /Task startUnavailable/)
 })
 
-test("bare issue numbers stay text when their repository is unknown", async (t) => {
-  const local = {
-    ...graph,
-    nodes: graph.nodes.map((node) => node.slug === failure ? { ...node, acceptance: ["See #22."] } : node),
-  }
-  const { container, unmount } = await render(<FeatureOverview data={local} />)
+test("bare issue numbers use the checkout repository while explicit issue URLs keep their own repository", async (t) => {
+  const { container, unmount } = await render(<FeatureOverview data={{ ...graph, github_repository: "actual/checkout" }} />)
   t.after(unmount)
-  assert.equal(container.querySelector("a[href*='github.com']"), null)
+  assert.ok(container.querySelector("a[href='https://github.com/team/site/issues/21']"))
+  assert.ok(container.querySelector("a[href='https://github.com/actual/checkout/issues/22']"))
+  assert.equal(container.querySelector("a[href='https://github.com/team/site/issues/22']"), null)
+})
+
+test("bare issue numbers stay text when their repository is unknown, even if evidence has another link", async (t) => {
+  const { github_repository: _, ...legacyGraph } = graph
+  const { container, unmount } = await render(<FeatureOverview data={legacyGraph} />)
+  t.after(unmount)
+  assert.match(container.textContent ?? "", /See issue #22/)
+  assert.ok(container.querySelector("a[href='https://github.com/team/site/issues/21']"))
+  assert.equal(container.querySelector("a[href$='/issues/22']"), null)
 })
