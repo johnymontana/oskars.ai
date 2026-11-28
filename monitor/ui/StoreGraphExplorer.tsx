@@ -216,6 +216,7 @@ export function StoreGraphExplorer({
   const framed = useRef("")
   const pendingFit = useRef<string[] | null>(null)
   const cancelFit = () => { pendingFit.current = null }
+  useLayoutEffect(() => cancelFit, [])
   const fitAfterLayout = () => {
     if (!pendingFit.current || !canvas.current) return
     canvas.current.fit(pendingFit.current, { animated: false, maxZoom: 1.4 })
