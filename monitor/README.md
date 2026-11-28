@@ -83,7 +83,11 @@ Run from this directory:
   ambiguous slugs.
   - **Overview** (`#/features/<store-id>/overview`) — the feature goal,
     progress, and the next failure or ready task to investigate. The feature
-    list opens here. A failure shows its downstream impact and review details.
+    list opens here. Failures appear in order of distinct blocked tasks. Open an impact count to
+    see direct and transitive waits, other blocking failures, and which tasks
+    could start if this failure completed. Copy failure details for a handoff
+    with recorded criteria, checklist, and links. Independently ready tasks
+    appear below, with their satisfied prerequisites.
   - **Graph** — the whole store as an inspectable graph, rendered
     with [@neo4j-nvl/react](https://neo4j.com/docs/nvl/current/) (canvas
     renderer): the dependency skeleton (`GbuildNode` + `DEPENDS_ON`, status
@@ -102,30 +106,42 @@ Run from this directory:
     graph element list opens the same panels by keyboard, including for fields and
     relationships outside the current canvas layers. Escape closes the panel and
     returns focus to the control that opened it. Waves group tasks by their
-    dependency depth. A feature link without a tab still opens the graph.
+    dependency depth. Use **Why is this blocked?** to follow a waiting task
+    to each failed prerequisite. Select an input, its `FROM` relationship,
+    and the output to read the producer’s recorded value. Each selection
+    has a shareable local URL. Back and Forward retrace the investigation.
+    The inspector docks alongside the graph on desktop and above it on narrow
+    screens. A feature link without a tab still opens the graph.
   - **Timeline** (`#/features/<store-id>/timeline`) — each started node as a bar
     on one shared time axis, colored by status, with run durations and the
     idle gaps between nodes visible. Active attempts with a recorded start show
     elapsed time. Tasks marked in progress without a recorded start appear
-    separately.
+    in an expandable group. Review markers link to exact attempts, including
+    reviews without execution measurements. The shared axis and event details
+    use UTC. The successful refresh time is shown separately.
   - **Acceptance** (`#/features/<store-id>/acceptance`) — the feature's
-    acceptance criteria, each with its covering nodes as status chips;
-    uncovered criteria are flagged.
+    acceptance criteria with each covering task’s status, latest recorded
+    verdict, and evidence. Open a review or task and use Back to return to
+    the criterion. Uncovered criteria are flagged.
   - **Review history** (`#/features/<store-id>/repairs`) — per-node review attempt
     history: verdict, failed criteria and checklist lines per attempt.
   - **Query** (`#/features/<store-id>/query`) — an ad-hoc read-only Cypher console
     against the feature's store: returned rows render as a table, rows carrying
     node/relationship values also render as an NVL graph. Load the example to
-    query task slugs and statuses. The console reports when it shows the first
-    500 rows of a larger result.
+    inspect stored status, then try **Readiness**, **Latest failure**, or
+    **Field lineage**. Click **run query** to execute. The draft, last run,
+    bounded result, and result time stay available in this tab for each store.
+    Sample runs are isolated from projects. Copy the result as a table or JSON.
+    The console reports when it shows the first 500 rows of a larger result.
 - `#/attention` — failures with their latest failed criteria and count of affected
   nodes, followed by work blocked by failures and work waiting on ordinary
   dependencies. Node links open the corresponding detail panel.
-- `#/knowledge` — knowledge browser, topped by the cross-store knowledge
-  graph: symbols merged by name+file across projects, connected to every
-  defining feature, and notes linked through shared topic hubs. Below it the
-  filterable lists of implementer notes grouped by topic and symbols (name,
-  file, purpose, author) across all projects.
+- `#/knowledge` — knowledge browser with a search box above the full workspace
+  graph. Search filters the lists and survives a trip to an authoring task
+  and Back. File paths can be copied. The graph shows symbols merged by name+file across projects, connected to every
+  defining feature, and notes linked through shared topic hubs. The lists below show implementer notes by topic and symbols
+  by name, file, purpose, and author across all projects. A task inspector also shows notes
+  and symbols recorded by that task and its immediate producers.
 
 All views poll the API — default every 3000ms — and update in place. Override
 the interval with the `?poll=<ms>` query parameter, e.g.

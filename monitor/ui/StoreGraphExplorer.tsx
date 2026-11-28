@@ -167,7 +167,8 @@ export function StoreGraphExplorer({
   // null = follow the automatic layout for the current layers; the toolbar
   // toggle pins an explicit choice until the layers change again.
   const [pinnedLayout, setPinnedLayout] = useState<Layout | null>(null)
-  const layout: Layout = pinnedLayout ?? (layers.size > 0 ? "forceDirected" : "hierarchical")
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+  const layout: Layout = pinnedLayout ?? (layers.size > 0 && !reduceMotion ? "forceDirected" : "hierarchical")
   const [focus, setFocus] = useState<string | null>(null)
 
   // Esc resets the neighborhood focus.

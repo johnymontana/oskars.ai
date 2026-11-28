@@ -112,7 +112,7 @@ export function ElementPanel({
           <dl>
             <dt>from</dt>
             <dd><button type="button" onClick={() => onInspectEndpoint(element.from)}>{names.get(element.from) ?? element.from}</button></dd>
-            <dt>{element.type === "FROM" ? "reads output from" : element.type === "DEPENDS_ON" ? "waits for" : "to"}</dt>
+            <dt>{element.type === "FROM" ? "to · reads output from" : element.type === "DEPENDS_ON" ? "to · waits for" : "to"}</dt>
             <dd><button type="button" onClick={() => onInspectEndpoint(element.to)}>{names.get(element.to) ?? element.to}</button></dd>
           </dl>
           <PropertyList properties={element.properties} />

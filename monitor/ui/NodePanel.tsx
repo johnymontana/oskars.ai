@@ -5,6 +5,7 @@
 import type { ReactNode, Ref } from "react"
 import type { FieldValue, GraphNode } from "../src/graph.ts"
 import type { KnowledgeNote, KnowledgeSymbol } from "../src/knowledge.ts"
+import { CopyTextButton } from "./CopyTextButton.tsx"
 import { StatusChip } from "./StatusChip.tsx"
 import type { StoreGraph } from "../src/storegraph.ts"
 import { featureHref } from "./routes.ts"
@@ -25,7 +26,7 @@ export const formatDuration = (startedAt: string | null, completedAt: string | n
   return parts.join(" ")
 }
 
-export function FieldList({ title, fields, fieldIds, onInspect }: { title: string; fields: FieldValue[]; fieldIds: Map<string, string>; onInspect: (id: string) => void }) {
+export function FieldList({ title, fields, fieldIds, onInspect }: { title: string; fields: FieldValue[]; fieldIds?: Map<string, string>; onInspect?: (id: string) => void }) {
   if (fields.length === 0) return null
   return (
     <div>
@@ -33,7 +34,7 @@ export function FieldList({ title, fields, fieldIds, onInspect }: { title: strin
       <ul>
         {fields.map((f) => (
           <li key={f.name}>
-            {fieldIds.has(f.name)
+            {onInspect && fieldIds?.has(f.name)
               ? <button type="button" onClick={() => onInspect(fieldIds.get(f.name)!)}>{f.name}</button>
               : <code>{f.name}</code>} {f.shape}
             {f.from ? ` (from ${f.from})` : ""}: <code>{formatValue(f.value)}</code>
@@ -116,7 +117,7 @@ export function NodePanel({ node, notes, symbols, onClose, headingRef, storeId, 
           <ul>
             {node.reviews.map((r) => (
               <li key={r.attempt}>
-                attempt {r.attempt}: {r.verdict} ({r.at})
+                <a href={featureHref(storeId, "repairs", node.slug, { attempt: r.attempt })}>attempt {r.attempt}</a>: {r.verdict} ({r.at})
                 {r.failed_criteria.length > 0 && ` — failed: ${r.failed_criteria.join("; ")}`}
                 {r.checklist.length > 0 && (
                   <ul>
@@ -148,7 +149,7 @@ export function NodePanel({ node, notes, symbols, onClose, headingRef, storeId, 
           <ul>
             {symbols.map((symbol) => (
               <li key={JSON.stringify([symbol.name, symbol.file, symbol.by_node])}>
-                <code>{symbol.name}</code> (<span className="mono">{symbol.file}</span>) — {symbol.purpose} <a href={featureHref(storeId, "graph", symbol.by_node)}>{symbol.by_node}</a>
+                <code>{symbol.name}</code> (<span className="mono">{symbol.file}</span>) — {symbol.purpose} <a href={featureHref(storeId, "graph", symbol.by_node)}>{symbol.by_node}</a> <CopyTextButton label="Copy path" accessibleLabel={`Copy path for ${symbol.name}`} text={() => symbol.file} />
               </li>
             ))}
           </ul>

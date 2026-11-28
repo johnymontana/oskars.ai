@@ -46,7 +46,7 @@ export function GraphDetail({ slug, tab = "graph", node, context = {}, onNavigat
   return (
     <section>
       <header className="feature-header">
-        <div className="feature-location"><a href="#/">All features</a> / <span title={data.project}>{data.project.split("/").filter(Boolean).at(-1)}</span></div>
+        <div className="feature-location"><a href="#/">All features</a> / <details><summary>{data.project.split("/").filter(Boolean).at(-1)}</summary><code>{data.project}</code></details></div>
         <h1>{data.slug}</h1>
         <p>{data.destination}</p>
         {tab !== "timeline" && !error && updatedAt && <small>Last refreshed <time dateTime={updatedAt}>{new Date(updatedAt).toLocaleTimeString()}</time></small>}

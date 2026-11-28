@@ -10,7 +10,7 @@ export function blockingPaths(task: GraphNode, bySlug: Map<string, GraphNode>): 
     const current = queue[index]!
     for (const slug of current.depends_on) {
       const next = bySlug.get(slug)
-      if (!next || previous.has(slug) || next.status === "completed" || next.status === "cancelled") continue
+      if (!next || previous.has(slug) || (next.status !== "blocked" && next.status !== "failed")) continue
       previous.set(slug, current.slug)
       queue.push(next)
       if (next.status === "failed") {
@@ -42,7 +42,7 @@ export function TaskTrace({ data, task, tracing, onTraceTask }: {
           <StatusChip status={bySlug.get(slug)?.status ?? "unavailable"} /></li>
       ))}</ul></> : <p>This task has no prerequisites.</p>}
       {paths.length > 0 && <><h4>Paths to blocking failures</h4>
-        {paths.map((path) => <details key={path.at(-1)}><summary>{path.at(-1)} · {path.length - 1} dependency steps</summary>
+        {paths.map((path) => <details key={path.at(-1)}><summary>{path.at(-1)} · {path.length - 1} dependency {path.length === 2 ? "step" : "steps"}</summary>
           <ol>{path.slice(1).map((slug) => <li key={slug}>Waits for <button type="button" onClick={() => onTraceTask(slug)}>{slug}</button></li>)}</ol>
         </details>)}
       </>}

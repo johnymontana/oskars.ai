@@ -116,6 +116,9 @@
 .feature-header h1 { margin: .3rem 0; overflow-wrap: anywhere; }
 .feature-header p { margin: .25rem 0; max-width: 80ch; }
 .feature-location, .feature-header small { color: var(--text-dim); font-size: var(--text-sm); }
+.feature-location details { display: inline-block; vertical-align: top; }
+.feature-location summary { cursor: pointer; }
+.feature-location code { overflow-wrap: anywhere; }
 .investigation-workspace { display: grid; align-items: start; gap: 1rem; }
 .investigation-workspace.inspecting { grid-template-columns: minmax(0, 1fr) minmax(19rem, 30%); }
 .investigation-workspace .node-panel {

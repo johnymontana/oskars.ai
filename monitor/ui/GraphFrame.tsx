@@ -66,7 +66,7 @@ export function GraphFrame({
         <button type="button" aria-label="zoom out" onClick={() => zoomBy(0.8)}>
           −
         </button>
-        <button type="button" aria-label="fit graph" onClick={() => ref.current?.fit(nodes.map((n) => n.id))}>
+        <button type="button" aria-label="fit graph" onClick={() => ref.current?.fit(nodes.map((n) => n.id), { animated: false })}>
           fit
         </button>
       </div>

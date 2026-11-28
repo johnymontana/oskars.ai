@@ -70,6 +70,10 @@ export function GraphWorkspace({ data, node, context, onNavigate, pollInterval, 
 
   const status = new Map(data.nodes.map((n) => [n.slug, n.status]))
   const relatedTasks = new Set(selected ? [selected.slug, ...selected.depends_on] : [])
+  for (const field of selected?.inputs ?? []) {
+    const producer = field.from?.split(".output.", 1)[0]
+    if (producer) relatedTasks.add(producer)
+  }
   const relevant = (entry: { store_id: string; by_node: string }) => entry.store_id === storeId && relatedTasks.has(entry.by_node)
   const waves = new Map<number, GraphNode[]>()
   for (const task of data.nodes) {
@@ -85,7 +89,7 @@ export function GraphWorkspace({ data, node, context, onNavigate, pollInterval, 
     <div ref={section}>
       <p className="text-dim">{data.nodes.length ? "Waves group tasks by dependency depth. Select a task to trace its prerequisites or inspect its evidence." : "This feature has no planned tasks."}</p>
       <RefreshNotice error={error} updatedAt={updatedAt} />
-      <div className={'investigation-workspace' + (isOpen ? ' inspecting' : '')}>
+      <div className={"investigation-workspace" + (isOpen ? " inspecting" : "")}>
         {graph ? (
           <StoreGraphExplorer graph={graph} statusBySlug={status} selectedId={taskElement?.id ?? selection.element}
             trace={selection.trace === true} onNodeClick={inspect} onRelClick={inspect} onCanvasDoubleClick={close} nvlRef={nvlRef} />
