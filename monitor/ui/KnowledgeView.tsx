@@ -1,15 +1,9 @@
-// Knowledge view: the notes and symbols implementers left, across all
-// discovered stores. Topped by the cross-store knowledge graph (NVL, force-
-// directed): symbols merged by name+file across stores, edged to every
-// defining feature, and notes linked through shared topic hubs. Below it the
-// filterable lists: notes group by topic; symbols list name, file, purpose
-// and the node that left them. A text search box filters both lists.
-// Polls /api/knowledge and /api/knowledge/graph.
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import type { Layout } from "@neo4j-nvl/base"
 import { fetchKnowledge, fetchKnowledgeGraph } from "./api.ts"
 import type { KnowledgeGraph, KnowledgeGraphNode } from "./api.ts"
 import { statusColor } from "./colors.ts"
+import { CopyTextButton } from "./CopyTextButton.tsx"
 import { GraphFrame } from "./GraphFrame.tsx"
 import { RefreshNotice } from "./RefreshNotice.tsx"
 import { featureHref } from "./routes.ts"
@@ -39,11 +33,28 @@ export const toNvlKnowledgeGraph = (graph: KnowledgeGraph) => ({
   rels: graph.rels.map((r) => ({ id: r.id, from: r.from, to: r.to, color: statusColor("blocked") })),
 })
 
+const filterFromHash = () => new URLSearchParams(window.location.hash.split("?", 2)[1]).get("q") ?? ""
+
 export function KnowledgeView({ pollInterval }: { pollInterval?: number }) {
   const { data, error, updatedAt } = usePoll(fetchKnowledge, pollInterval)
   const { data: graph, error: graphError, updatedAt: graphUpdatedAt } = usePoll(fetchKnowledgeGraph, pollInterval)
-  const [filter, setFilter] = useState("")
+  const [filter, setFilter] = useState(filterFromHash)
   const [layout, setLayout] = useState<Layout>("forceDirected")
+  useEffect(() => {
+    const restore = () => setFilter(filterFromHash())
+    window.addEventListener("hashchange", restore)
+    return () => window.removeEventListener("hashchange", restore)
+  }, [])
+
+  const updateFilter = (next: string) => {
+    setFilter(next)
+    const params = new URLSearchParams(window.location.hash.split("?", 2)[1])
+    if (next) params.set("q", next)
+    else params.delete("q")
+    const search = params.toString()
+    window.history.replaceState(window.history.state, "", search ? `#/knowledge?${search}` : "#/knowledge")
+  }
+
   const nvlGraph = useMemo(() => (graph ? toNvlKnowledgeGraph(graph) : null), [graph])
   const notesByTopic = useMemo(() => {
     const query = filter.trim().toLowerCase()
@@ -75,31 +86,36 @@ export function KnowledgeView({ pollInterval }: { pollInterval?: number }) {
       <p className="text-dim">Notes and reusable code symbols recorded by gbuild agents across the projects in view.</p>
       <RefreshNotice error={error} updatedAt={updatedAt} />
       <RefreshNotice error={graphError} updatedAt={graphUpdatedAt} />
-      {nvlGraph && nvlGraph.nodes.length > 0 && (
-        <GraphFrame
-          nodes={nvlGraph.nodes}
-          rels={nvlGraph.rels}
-          layout={layout}
-          onLayoutChange={setLayout}
-          mouseEventCallbacks={{
-            onZoomAndPan: true,
-            onNodeClick: ({ id }: { id: string }) => {
-              const feature = graph?.nodes.find((node) => node.id === id && node.labels.includes("Feature"))
-              const storeId = feature?.properties.store_id
-              if (typeof storeId === "string") window.location.hash = featureHref(storeId)
-            },
-          }}
-        />
+      {hasRecords && (
+        <p>
+          <input
+            type="search"
+            placeholder="filter notes and symbols…"
+            value={filter}
+            onChange={(event) => updateFilter(event.target.value)}
+            aria-label="filter knowledge"
+          />
+        </p>
       )}
-      {hasRecords && <p>
-        <input
-          type="search"
-          placeholder="filter notes and symbols…"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          aria-label="filter knowledge"
-        />
-      </p>}
+      {nvlGraph && nvlGraph.nodes.length > 0 && (
+        <>
+          <p className="text-dim">The graph shows the full workspace. Search filters the lists below.</p>
+          <GraphFrame
+            nodes={nvlGraph.nodes}
+            rels={nvlGraph.rels}
+            layout={layout}
+            onLayoutChange={setLayout}
+            mouseEventCallbacks={{
+              onZoomAndPan: true,
+              onNodeClick: ({ id }: { id: string }) => {
+                const feature = graph?.nodes.find((node) => node.id === id && node.labels.includes("Feature"))
+                const storeId = feature?.properties.store_id
+                if (typeof storeId === "string") window.location.hash = featureHref(storeId)
+              },
+            }}
+          />
+        </>
+      )}
       <h2>notes</h2>
       {notesByTopic.length === 0 ? (
         <p className="state state-empty">
@@ -114,7 +130,8 @@ export function KnowledgeView({ pollInterval }: { pollInterval?: number }) {
                 <li key={`${note.store_id}/${note.by_node}/${note.text}`}>
                   {note.text}{" "}
                   <span className="text-dim">
-                    — <span className="mono">{note.by_node}</span> (<a href={featureHref(note.store_id, "graph", note.by_node)}>{note.project}/{note.feature}</a>)
+                    — <a className="mono" href={featureHref(note.store_id, "graph", note.by_node)}>{note.by_node}</a>
+                    {" "}({note.project}/{note.feature})
                   </span>
                 </li>
               ))}
@@ -140,14 +157,15 @@ export function KnowledgeView({ pollInterval }: { pollInterval?: number }) {
           </thead>
           <tbody>
             {symbols.map((s) => (
-              <tr key={`${s.store_id}/${s.file}/${s.name}`}>
+              <tr key={`${s.store_id}/${s.by_node}/${s.file}/${s.name}`}>
                 <td className="mono">{s.name}</td>
-                <td className="mono">{s.file}</td>
-                <td>{s.purpose}</td>
-                <td className="mono">{s.by_node}</td>
-                <td className="mono">
-                  <a href={featureHref(s.store_id, "graph", s.by_node)}>{s.project}/{s.feature}</a>
+                <td>
+                  <code>{s.file}</code>{" "}
+                  <CopyTextButton label="Copy path" accessibleLabel={`Copy file path ${s.file}`} text={() => s.file} />
                 </td>
+                <td>{s.purpose}</td>
+                <td><a className="mono" href={featureHref(s.store_id, "graph", s.by_node)}>{s.by_node}</a></td>
+                <td className="mono">{s.project}/{s.feature}</td>
               </tr>
             ))}
           </tbody>

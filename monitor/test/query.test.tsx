@@ -3,15 +3,41 @@
 // against a mocked fetch.
 // Runs in jsdom (no vite needed):  node --import tsx --test monitor/test/query.test.tsx
 import assert from "node:assert/strict"
-import { describe, test } from "node:test"
+import { beforeEach, describe, test } from "node:test"
 import { dom } from "./setup.ts"
 import "./fixtures.ts"
 import { act, render } from "./helpers.tsx"
+import { QUERY_RECIPES } from "../ui/queryRecipes.ts"
 
 const { App } = await import("../ui/App.tsx")
 const { QueryTab } = await import("../ui/QueryTab.tsx")
 
+const goto = async (hash: string) => {
+  window.history.replaceState(null, "", hash)
+  await act(async () => { window.dispatchEvent(new dom.window.Event("hashchange")) })
+}
+
+const button = (container: HTMLElement, label: string) => {
+  const element = [...container.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === label)
+  assert.ok(element, "missing button " + label)
+  return act(async () => { element.click() })
+}
+
+const edit = (container: HTMLElement, draft: string) => {
+  const editor = container.querySelector("textarea")
+  assert.ok(editor)
+  const setValue = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, "value")?.set
+  assert.ok(setValue)
+  setValue.call(editor, draft)
+  return act(async () => { editor.dispatchEvent(new dom.window.Event("input", { bubbles: true })) })
+}
+
 describe("query tab", () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+    window.history.replaceState(null, "", "/")
+  })
+
   test("Cypher console renders rows as a table, node/rel rows also render an NVL graph, rejections show the error", async () => {
     const { container, unmount } = await render(<App pollInterval={60_000} />)
     const goto = async (hash: string) => {
@@ -106,4 +132,91 @@ describe("query tab", () => {
       globalThis.fetch = initialFetch
     }
   })
+
+  test("sample query investigation survives Timeline and retains the draft, executed query and result timestamp", async (t) => {
+    window.history.replaceState(null, "", "/sample#/features/store-alpha/query")
+    const fetch = globalThis.fetch
+    const submissions: string[] = []
+    t.mock.method(globalThis, "fetch", async (path: RequestInfo | URL, init?: RequestInit) => {
+      if (path === "/sample/api/features/store-alpha/query") {
+        submissions.push(JSON.parse(String(init?.body)).cypher)
+        return Response.json({ rows: [{ task: "check-navigation", checklist: ["Navigation returns 404."] }], truncated: false, limit: 500 })
+      }
+      return fetch(String(path).replace(/^\/sample/, ""), init)
+    })
+    const { container, unmount } = await render(<App pollInterval={60_000} />)
+    t.after(unmount)
+
+    await button(container, "Latest failure")
+    assert.equal(submissions.length, 0, "loading a recipe only changes the draft")
+    assert.equal(container.querySelector("textarea")?.value, QUERY_RECIPES.latestFailure.cypher)
+    await button(container, "run query")
+    const queryTime = container.querySelector<HTMLTimeElement>(".query-last-run time")?.dateTime
+    assert.ok(queryTime)
+    await edit(container, "RETURN 'unfinished draft'")
+
+    await goto("#/features/store-alpha/timeline")
+    assert.equal(container.querySelector("textarea"), null)
+    await goto("#/features/store-alpha/query")
+    assert.equal(container.querySelector("textarea")?.value, "RETURN 'unfinished draft'")
+    assert.equal(container.querySelector(".query-last-run pre")?.textContent, QUERY_RECIPES.latestFailure.cypher)
+    assert.equal(container.querySelector<HTMLTimeElement>(".query-last-run time")?.dateTime, queryTime)
+    assert.match(container.querySelector(".query-results")?.textContent ?? "", /check-navigation.*404/)
+    assert.deepEqual(submissions, [QUERY_RECIPES.latestFailure.cypher])
+  })
+
+  test("sample and projects keep separate drafts and executions even with the same store ID", async (t) => {
+    const submissions: string[] = []
+    t.mock.method(globalThis, "fetch", async (path: RequestInfo | URL) => {
+      submissions.push(String(path))
+      return Response.json({ rows: [], truncated: false, limit: 500 })
+    })
+    const open = () => render(<QueryTab storeId="same-id" project="Example" feature="Example" />)
+    window.history.replaceState(null, "", "/sample#/features/same-id/query")
+    const sample = await open()
+    try {
+      await edit(sample.container, "RETURN 'sample draft'")
+      await button(sample.container, "run query")
+      assert.match(sample.container.textContent ?? "", /no rows returned/)
+    } finally {
+      await sample.unmount()
+    }
+
+    window.history.replaceState(null, "", "/#/features/same-id/query")
+    const project = await open()
+    try {
+      assert.equal(project.container.querySelector("textarea")?.value, "")
+      assert.equal(project.container.querySelector(".query-last-run"), null)
+      await edit(project.container, "RETURN 'project draft'")
+    } finally {
+      await project.unmount()
+    }
+
+    window.history.replaceState(null, "", "/sample#/features/same-id/query")
+    const back = await open()
+    t.after(back.unmount)
+    assert.equal(back.container.querySelector("textarea")?.value, "RETURN 'sample draft'")
+    assert.match(back.container.textContent ?? "", /no rows returned/)
+    assert.deepEqual(submissions, ["/sample/api/features/same-id/query"])
+  })
+
+  test("copies only the returned results as table or JSON", async (t) => {
+    const rows = [{ task: "a\tb", evidence: "line\n2" }, { task: "c", evidence: null }]
+    t.mock.method(globalThis, "fetch", async () => Response.json({ rows, truncated: false, limit: 500 }))
+    const copies: string[] = []
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (value: string) => { copies.push(value) } },
+    })
+    t.after(() => { Reflect.deleteProperty(navigator, "clipboard") })
+    const { container, unmount } = await render(<QueryTab storeId="store-alpha" project="Example" feature="Example" />)
+    t.after(unmount)
+    await button(container, "Load example")
+    await button(container, "run query")
+    await button(container, "Copy table")
+    await button(container, "Copy JSON")
+    assert.equal(copies[0], 'task\tevidence\n"a\tb"\t"line\n2"\nc\tnull')
+    assert.deepEqual(JSON.parse(copies[1] as string), rows)
+  })
+
 })

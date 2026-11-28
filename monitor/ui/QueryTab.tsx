@@ -1,13 +1,16 @@
 // Query tab: an ad-hoc read-only Cypher console against one feature's store.
-// Submits to POST /api/features/:slug/query and renders the returned rows as a
+// Submits to POST /api/features/:ref/query and renders the returned rows as a
 // table; rows carrying node/rel values (relate jsonl shape) additionally
 // render as an NVL graph. Rejected statements show the server's error message.
 import { useEffect, useRef, useState } from "react"
 import type { FormEvent } from "react"
 import type { Layout } from "@neo4j-nvl/base"
 import { postQuery } from "./api.ts"
-import type { QueryResult, QueryRow } from "./api.ts"
+import type { QueryRow } from "./api.ts"
+import { CopyTextButton } from "./CopyTextButton.tsx"
 import { GraphFrame } from "./GraphFrame.tsx"
+import { QUERY_RECIPES } from "./queryRecipes.ts"
+import { querySessionKey, readQueryDraft, readQueryRun, saveQueryDraft, saveQueryRun, type QueryRun } from "./querySession.ts"
 
 // Node/rel values inside rows serialize the relate jsonl way:
 // { id, kind: "node", labels, properties } and
@@ -67,17 +70,29 @@ export const toResultGraph = (rows: QueryRow[]) => {
   }
 }
 
-const EXAMPLE = "MATCH (n:GbuildNode) RETURN n.slug AS node, n.status AS status ORDER BY node LIMIT 20"
+const tableCell = (text: string): string =>
+  /[\t\r\n"]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text
+
+const copyTable = (rows: QueryRow[], columns: string[]) =>
+  [
+    columns.map(tableCell).join("\t"),
+    ...rows.map((row) => columns.map((column) => tableCell(cellText(row[column]))).join("\t")),
+  ].join("\n")
 
 export function QueryTab({ storeId, project, feature }: { storeId: string; project: string; feature: string }) {
-  const [cypher, setCypher] = useState("")
-  const [result, setResult] = useState<QueryResult | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const key = querySessionKey(storeId)
+  const [cypher, setCypher] = useState(() => readQueryDraft(key))
+  const [lastRun, setLastRun] = useState(() => readQueryRun(key))
   const [running, setRunning] = useState(false)
   const [layout, setLayout] = useState<Layout>("forceDirected")
   const request = useRef<AbortController | null>(null)
 
   useEffect(() => () => request.current?.abort(), [])
+
+  const edit = (draft: string) => {
+    setCypher(draft)
+    saveQueryDraft(key, draft)
+  }
 
   const run = async (event: FormEvent) => {
     event.preventDefault()
@@ -85,21 +100,24 @@ export function QueryTab({ storeId, project, feature }: { storeId: string; proje
     const controller = new AbortController()
     request.current = controller
     setRunning(true)
-    setError(null)
+    const finish = (next: QueryRun) => {
+      if (controller.signal.aborted) return
+      saveQueryRun(key, next)
+      setLastRun(next)
+      setRunning(false)
+    }
     try {
-      const next = await postQuery(storeId, cypher, controller.signal)
-      if (!controller.signal.aborted) setResult(next)
+      const result = await postQuery(storeId, cypher, controller.signal)
+      finish({ cypher, finishedAt: new Date().toISOString(), result })
     } catch (cause) {
-      if (!controller.signal.aborted) {
-        setResult(null)
-        setError((cause as Error).message)
-      }
+      const error = cause instanceof Error ? cause.message : String(cause)
+      finish({ cypher, finishedAt: new Date().toISOString(), error })
     } finally {
       request.current = null
-      if (!controller.signal.aborted) setRunning(false)
     }
   }
 
+  const result = lastRun?.result ?? null
   const rows = result?.rows ?? null
   const columns = rows ? [...new Set(rows.flatMap((row) => Object.keys(row)))] : []
   const graph = rows ? toResultGraph(rows) : { nodes: [], rels: [] }
@@ -114,24 +132,31 @@ export function QueryTab({ storeId, project, feature }: { storeId: string; proje
           aria-label="Cypher"
           className="mono"
           rows={4}
-          placeholder={EXAMPLE}
+          placeholder={QUERY_RECIPES.example.cypher}
           value={cypher}
-          onChange={(event) => setCypher(event.target.value)}
+          onChange={(event) => edit(event.target.value)}
         />
         <div className="query-actions">
           <button type="submit" disabled={running || !cypher.trim()}>
             {running ? "running…" : "run query"}
           </button>
-          <button type="button" disabled={running} onClick={() => setCypher(EXAMPLE)}>
-            Load example
-          </button>
+          {Object.values(QUERY_RECIPES).map(({ label, cypher: recipe }) => (
+            <button type="button" key={label} disabled={running} onClick={() => edit(recipe)}>
+              {label}
+            </button>
+          ))}
         </div>
       </form>
-      {error && (
-        <p role="alert" className="state state-error">
-          {error}
-        </p>
+      <p className="text-dim">The example shows stored status. Use Readiness to distinguish ready and waiting tasks.</p>
+      {lastRun && (
+        <details className="query-last-run">
+          <summary>
+            Last run <time dateTime={lastRun.finishedAt}>{lastRun.finishedAt.slice(0, 19).replace("T", " ")} UTC</time>
+          </summary>
+          <pre className="mono" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{lastRun.cypher}</pre>
+        </details>
       )}
+      {!running && lastRun?.error && <p role="alert" className="state state-error">{lastRun.error}</p>}
       {result && (
         <p className="state" role="status">
           {result.truncated
@@ -140,6 +165,14 @@ export function QueryTab({ storeId, project, feature }: { storeId: string; proje
               ? "no rows returned"
               : `${result.rows.length} ${result.rows.length === 1 ? "row" : "rows"}`}
         </p>
+      )}
+      {rows && (
+        <div className="query-actions" role="group" aria-label="Copy results">
+          {rows.length > 0 && (
+            <CopyTextButton key={lastRun?.finishedAt + "-table"} label="Copy table" text={() => copyTable(rows, columns)} />
+          )}
+          <CopyTextButton key={lastRun?.finishedAt + "-json"} label="Copy JSON" text={() => JSON.stringify(rows, null, 2)} />
+        </div>
       )}
       {rows && rows.length > 0 && (
         <table className="query-results">
